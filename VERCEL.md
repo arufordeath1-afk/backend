@@ -19,9 +19,9 @@ and two things about this app need to change to fit it.
 2. **No persistent "start command."** Render/Docker run one long-lived
    process where a start command can run migrations and seed data once on
    boot. Vercel has no equivalent — every request is its own function
-   invocation. So migrations and seeding are a **one-time manual step** you
-   run locally against the remote database (instructions below), not
-   something baked into deploy.
+   invocation. So creating the tables and loading data is a **one-time
+   step you run through Neon's own web console** (a pre-verified SQL script
+   is included — see step 2 below), not something baked into deploy.
 
 Everything else — the API code, the routers, the RBAC — is unchanged.
 `backend/pyproject.toml` and `backend/vercel.json` are already set up so
@@ -29,6 +29,19 @@ Vercel finds the FastAPI app at `app/main.py` and gives report generation
 enough time to run (60s function timeout).
 
 ## Steps
+
+### 0. Get the code onto GitHub — no terminal needed
+
+1. Unzip the deliverable on your computer.
+2. Go to github.com/new, create a new **empty** repository (don't check
+   "add a README" — leave it empty so there's nothing to conflict with).
+3. On the new repo's page, click **uploading an existing file**.
+4. Open the unzipped `india-post` folder on your computer and **drag the
+   `backend` folder, `frontend` folder, and every file at the top level**
+   (`render.yaml`, `VERCEL.md`, `.gitignore`, etc.) into the browser upload
+   area. Modern GitHub preserves folder structure when you drag folders in,
+   not just individual files.
+5. Scroll down, click **Commit changes**.
 
 ### 1. Backend project
 
@@ -46,34 +59,48 @@ enough time to run (60s function timeout).
 7. Redeploy (Vercel → Deployments → ⋯ → Redeploy) so the function picks up
    the new env vars.
 
-### 2. Run migrations + seed the database (one-time, from your machine)
+### 2. Create the tables and load demo data — no terminal needed
 
-```bash
-cd backend
-npm i -g vercel        # if you don't have the CLI
-vercel link            # link this folder to the Vercel project you just made
-vercel env pull .env.vercel
+`backend/neon_import.sql` in this repo is a ready-made SQL script (verified
+by actually running it against a fresh Postgres and confirming the app logs
+in and returns real data). It creates every table and loads the same 51
+demo customers, 12 months of revenue, and 4 demo logins as the rest of this
+guide. All you do is paste it into a web page:
 
-# Load DATABASE_URL from that file into your shell, then:
-export $(grep DATABASE_URL .env.vercel | xargs)
-pip install -r requirements.txt
-python -m alembic upgrade head
-python -m app.seed_data
-```
+1. In your Vercel project, go to the **Storage** tab → click into the Neon
+   database you created → click **Open in Neon Console** (this jumps you to
+   Neon's own dashboard, already pointed at the right database).
+2. In the Neon Console's left sidebar, click **SQL Editor**.
+3. Open `backend/neon_import.sql` from this repo (on GitHub: click the file,
+   then the **Raw** button, then Select All / Copy — or open it in any text
+   editor if you downloaded the zip).
+4. Paste the entire contents into the Neon SQL Editor and click **Run**.
+   It's about 5,000 lines (mostly one line per demo revenue record) — this
+   is normal, let it finish; it takes a few seconds.
+5. You should see success messages for each statement (CREATE TABLE,
+   INSERT, etc.) with no red error text.
 
-Re-run `python -m app.seed_data --force` if you ever want to wipe and
-reseed. Do **not** put seeding in a build step — it would run on every
-deploy and `--force` would wipe production data.
+If you ever want to wipe and reload the demo data, just paste and run the
+same script again — it starts each table with `DROP TABLE IF EXISTS ...
+CASCADE` before recreating it, so re-running it is safe and gives you a
+fresh copy of the demo data (tested: running it twice in a row leaves
+exactly 51 customers, not 102).
 
 ### 3. Frontend project
 
-1. **Add New → Project** again, same repo, **Root Directory** = `frontend`.
-2. Framework Preset: **Other** (it's a single static HTML file).
-3. Before deploying, edit `frontend/index.html` locally: find
-   `const API_BASE = window.API_BASE || '__API_BASE__';` and replace
-   `__API_BASE__` with your backend project's actual URL (visible on its
-   Vercel project overview page, e.g. `https://india-post-api.vercel.app`).
-   Commit and push — Vercel redeploys the frontend automatically.
+1. On GitHub.com, open `frontend/index.html` in your repo, click the pencil
+   (✎) **Edit** icon.
+2. Use your browser's find (Ctrl/Cmd+F) to locate:
+   `const API_BASE = window.API_BASE || '__API_BASE__';`
+   and replace `__API_BASE__` with your backend project's actual URL
+   (visible on its Vercel project overview page, e.g.
+   `https://india-post-api.vercel.app` — include the `https://`).
+3. Click **Commit changes** directly on the `main` branch.
+4. Back on vercel.com: **Add New → Project**, same repo, **Root Directory**
+   = `frontend`, Framework Preset: **Other** → **Deploy**.
+
+Every future edit works the same way: edit the file in GitHub's web editor,
+commit, and Vercel redeploys automatically within a minute or two.
 
 ### 4. Lock down CORS
 
